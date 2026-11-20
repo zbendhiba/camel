@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import dev.langchain4j.service.MemoryId;
 import dev.langchain4j.service.UserMessage;
+import dev.langchain4j.service.UserName;
 import dev.langchain4j.service.V;
 import org.apache.camel.CamelExecutionException;
 import org.apache.camel.Exchange;
@@ -69,6 +70,20 @@ class LangChain4jServiceParameterBindingTest extends LangChain4jServiceTestSuppo
 
     public interface ConvertedMemoryIdService {
         String chat(@UserMessage String text, @MemoryId Integer memoryId);
+    }
+
+    /**
+     * The standard LangChain4j shape where the template names the parameters and nothing is annotated, which is also
+     * the shape the Quarkus documentation shows.
+     */
+    public interface PoemService {
+        @UserMessage("Write a poem about {{topic}} in {{lines}} lines")
+        String poem(String topic, int lines);
+    }
+
+    public interface GreetService {
+        @UserMessage("Say hello")
+        String greet(@UserName String user);
     }
 
     public interface AnnotatedOnInterfaceService {
@@ -186,6 +201,59 @@ class LangChain4jServiceParameterBindingTest extends LangChain4jServiceTestSuppo
         assertThat(result)
                 .as("the return value of the invoked method becomes the new body")
                 .isEqualTo("response from chat");
+    }
+
+    @Test
+    void testUnannotatedParametersBindFromTheVariablesHeader() throws Exception {
+        // Track invocation
+        AtomicReference<String> capturedTopic = new AtomicReference<>();
+        AtomicReference<Integer> capturedLines = new AtomicReference<>();
+
+        // Register mock service
+        PoemService mockService = MockAiServices.create(PoemService.class, (proxy, method, args) -> {
+            capturedTopic.set((String) args[0]);
+            capturedLines.set((Integer) args[1]);
+            return "response from poem";
+        });
+        context.getRegistry().bind("myAssistant", mockService);
+
+        startWithRouteTo("langchain4j-service:myAssistant");
+
+        String result = template.requestBodyAndHeader("direct:start", "ignored",
+                LangChain4jServiceHeaders.VARIABLES, Map.of("topic", "Camel", "lines", 4), String.class);
+
+        assertThat(capturedTopic.get())
+                .as("LangChain4j names the template variable of an un-annotated parameter after the parameter itself, "
+                    + "so the producer binds it from that key of the variables header instead of demanding @V")
+                .isEqualTo("Camel");
+        assertThat(capturedLines.get())
+                .as("the value is converted to the declared parameter type, a primitive int here")
+                .isEqualTo(4);
+        assertThat(result).isEqualTo("response from poem");
+    }
+
+    @Test
+    void testUserNameParameterDoesNotTakeTheBody() throws Exception {
+        // Track invocation
+        AtomicReference<String> capturedUser = new AtomicReference<>();
+
+        // Register mock service
+        GreetService mockService = MockAiServices.create(GreetService.class, (proxy, method, args) -> {
+            capturedUser.set((String) args[0]);
+            return "response from greet";
+        });
+        context.getRegistry().bind("myAssistant", mockService);
+
+        startWithRouteTo("langchain4j-service:myAssistant");
+
+        String result = template.requestBodyAndHeader("direct:start", "Hello",
+                LangChain4jServiceHeaders.VARIABLES, Map.of("user", "Zineb"), String.class);
+
+        assertThat(capturedUser.get())
+                .as("@UserName names the sender and never the question, so the only parameter of a method must bind "
+                    + "from the variables header rather than fall back to the body")
+                .isEqualTo("Zineb");
+        assertThat(result).isEqualTo("response from greet");
     }
 
     @Test
