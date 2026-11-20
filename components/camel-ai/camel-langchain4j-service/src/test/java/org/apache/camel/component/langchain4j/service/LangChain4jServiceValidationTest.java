@@ -23,6 +23,8 @@ import dev.langchain4j.agentic.Agent;
 import dev.langchain4j.agentic.internal.AgenticScopeOwner;
 import dev.langchain4j.agentic.internal.InternalAgent;
 import dev.langchain4j.agentic.scope.AgenticScopeAccess;
+import dev.langchain4j.invocation.InvocationParameters;
+import dev.langchain4j.model.chat.request.ChatRequestParameters;
 import dev.langchain4j.service.MemoryId;
 import dev.langchain4j.service.TokenStream;
 import dev.langchain4j.service.UserMessage;
@@ -32,6 +34,7 @@ import org.apache.camel.FailedToStartRouteException;
 import org.apache.camel.NoSuchBeanException;
 import org.apache.camel.RuntimeCamelException;
 import org.apache.camel.component.langchain4j.service.support.MockAiServices;
+import org.apache.camel.component.langchain4j.service.support.UnnamedParameterAiServices;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,8 +56,12 @@ class LangChain4jServiceValidationTest extends LangChain4jServiceTestSupport {
         String chat(@UserMessage String first, @UserMessage String second);
     }
 
-    public interface UnannotatedMultiParamService {
-        String chat(String first, String second);
+    public interface CallerSuppliedModelSettingsService {
+        String chat(@UserMessage String text, ChatRequestParameters parameters);
+    }
+
+    public interface CallerSuppliedInvocationDataService {
+        String chat(@UserMessage String text, InvocationParameters parameters);
     }
 
     public interface DuplicateVariableService {
@@ -188,18 +195,53 @@ class LangChain4jServiceValidationTest extends LangChain4jServiceTestSupport {
     }
 
     @Test
-    void testUnannotatedMultiParameterFails() {
-        context.getRegistry().bind("myAssistant", MockAiServices.create(UnannotatedMultiParamService.class));
+    void testParameterWithNoNameFails() {
+        // Two parameters, so neither is the body, and no name to bind a template variable from
+        context.getRegistry().bind("myAssistant", UnnamedParameterAiServices.create("chat", 2));
 
         assertThatThrownBy(() -> {
             addRouteTo("langchain4j-service:myAssistant");
             context.start();
         })
-                .as("the body fallback only applies to single-parameter methods, "
-                    + "so an un-annotated parameter in a multi-parameter method must fail route startup")
+                .as("an un-annotated parameter feeds the template variable named after it, so one carrying no name "
+                    + "cannot be bound and must fail route startup with the two ways out")
                 .isInstanceOf(FailedToStartRouteException.class)
-                .hasMessageContaining("has no binding annotation")
-                .hasMessageContaining("each parameter must be annotated with @UserMessage, @V, or @MemoryId");
+                .hasMessageContaining("has no name")
+                .hasMessageContaining("@V(\"someName\")")
+                .hasMessageContaining("-parameters")
+                // nothing in the hierarchy carries names, so this is the one case where the error has to fall back
+                // to the position of the parameter, counted from one
+                .hasMessageContaining("Parameter at position 1");
+    }
+
+    @Test
+    void testChatRequestParametersParameterFails() {
+        context.getRegistry().bind("myAssistant", MockAiServices.create(CallerSuppliedModelSettingsService.class));
+
+        assertThatThrownBy(() -> {
+            addRouteTo("langchain4j-service:myAssistant");
+            context.start();
+        })
+                .as("the model settings of a single call come from the caller of the AI Service, and LangChain4j "
+                    + "rejects a null one on every invocation, so route startup must fail rather than each message")
+                .isInstanceOf(FailedToStartRouteException.class)
+                .hasMessageContaining("ChatRequestParameters")
+                .hasMessageContaining("Configure the model on the AI Service");
+    }
+
+    @Test
+    void testInvocationParametersParameterFails() {
+        context.getRegistry().bind("myAssistant", MockAiServices.create(CallerSuppliedInvocationDataService.class));
+
+        assertThatThrownBy(() -> {
+            addRouteTo("langchain4j-service:myAssistant");
+            context.start();
+        })
+                .as("per-invocation data for retrievers, tools and listeners comes from the caller of the AI Service, "
+                    + "and a route has nothing to fill it from, so route startup must fail rather than each message")
+                .isInstanceOf(FailedToStartRouteException.class)
+                .hasMessageContaining("InvocationParameters")
+                .hasMessageContaining("Remove the parameter");
     }
 
     @Test
@@ -213,7 +255,7 @@ class LangChain4jServiceValidationTest extends LangChain4jServiceTestSupport {
                 .as("two @V('context') parameters would silently feed from the same variables map key, "
                     + "so route startup must fail instead")
                 .isInstanceOf(FailedToStartRouteException.class)
-                .hasMessageContaining("multiple parameters annotated with @V(\"context\")")
+                .hasMessageContaining("two parameters bound to the template variable 'context'")
                 .hasMessageContaining("Template variable names must be unique");
     }
 
@@ -239,10 +281,11 @@ class LangChain4jServiceValidationTest extends LangChain4jServiceTestSupport {
             addRouteTo("langchain4j-service:myAssistant");
             context.start();
         })
-                .as("an empty @V name leaves nothing to name the parameter by, so the error falls back to its "
-                    + "position, which must be stated as a position and counted from one")
+                .as("an empty @V name names no key, so route startup must fail, and the parameter must be named "
+                    + "after the declaration of the AI Service interface even though bean binding resolved the "
+                    + "method on the proxy, whose parameters carry no names")
                 .isInstanceOf(FailedToStartRouteException.class)
-                .hasMessageContaining("Parameter at position 2")
+                .hasMessageContaining("Parameter 'context'")
                 .hasMessageContaining("has an empty @V template variable name");
     }
 
