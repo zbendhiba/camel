@@ -21,7 +21,9 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -126,9 +128,10 @@ public class LangChain4jServiceProducer extends DefaultProducer {
         String serviceName = getEndpoint().getServiceName();
         BeanInfo beanInfo = new BeanInfo(getEndpoint().getCamelContext(), serviceInstance.getClass());
 
-        List<MethodInfo> businessMethods = beanInfo.getMethods().stream()
-                .filter(this::isBusinessMethod)
-                .collect(Collectors.toList());
+        List<MethodInfo> businessMethods = collapseDuplicateSignatures(
+                beanInfo.getMethods().stream()
+                        .filter(this::isBusinessMethod)
+                        .collect(Collectors.toList()));
 
         if (businessMethods.isEmpty()) {
             throw new IllegalArgumentException(
@@ -178,6 +181,52 @@ public class LangChain4jServiceProducer extends DefaultProducer {
         }
 
         return matchingMethods.get(0);
+    }
+
+    /**
+     * Collapses the candidates that describe the same method twice.
+     * <p>
+     * Camel's bean binding keeps the declaration of a synthetic class next to the declaration of the interface it
+     * implements: {@code BeanInfo.findMostSpecificOverride} skips the override check when the already registered method
+     * is declared on a synthetic class, and the reverse check cannot match either, so neither entry wins and both are
+     * kept. That is the shape of a class a framework generated, so bean binding reports the single method of the AI
+     * Service interface twice, and {@link #resolveTargetMethod()} would reject it as ambiguous, or as an overload once
+     * {@code method} names it.
+     * <p>
+     * A bridge method is never mistaken for the method it bridges here, because bean binding discards bridge methods
+     * before this point.
+     * <p>
+     * When two candidates share a signature, the one not declared by a synthetic class is kept, which is the interface
+     * declaration. That is also the declaration parameter binding wants: a class a framework generated carries no
+     * parameter names, while the interface does when it was compiled with {@code -parameters}.
+     *
+     * @param  methods the candidates, as bean binding reported them
+     * @return         one candidate per signature, in the order they were given
+     */
+    private static List<MethodInfo> collapseDuplicateSignatures(List<MethodInfo> methods) {
+        Map<String, MethodInfo> bySignature = new LinkedHashMap<>();
+        for (MethodInfo candidate : methods) {
+            String signature = signatureOf(candidate.getMethod());
+            MethodInfo kept = bySignature.get(signature);
+            boolean preferCandidate = kept != null
+                    && kept.getMethod().getDeclaringClass().isSynthetic()
+                    && !candidate.getMethod().getDeclaringClass().isSynthetic();
+            if (kept == null || preferCandidate) {
+                // a LinkedHashMap keeps the position of the first insertion, so replacing a value keeps the order
+                bySignature.put(signature, candidate);
+            }
+        }
+        return new ArrayList<>(bySignature.values());
+    }
+
+    /**
+     * Identifies a method by what makes two declarations the same method: its name and its parameter types.
+     *
+     * @param  method the method
+     * @return        the signature, for use as a map key
+     */
+    private static String signatureOf(Method method) {
+        return method.getName() + Arrays.toString(method.getParameterTypes());
     }
 
     /**
