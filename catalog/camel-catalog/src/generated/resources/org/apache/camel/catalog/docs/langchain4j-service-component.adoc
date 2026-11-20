@@ -59,19 +59,39 @@ The producer binds AI Service method parameters from the exchange:
 | `@V("variableName")` | The `"variableName"` key of the `CamelLangChain4jServiceVariables` header, a `Map<String, Object>` of template variable name to value.
 | `@MemoryId` | The header `CamelLangChain4jServiceMemoryId`.
 | _none (single parameter)_ | The message body.
+| _anything else_ | The key of the `CamelLangChain4jServiceVariables` header named after the parameter.
 |===
+
+The last row is the standard LangChain4j shape, where the template names the parameters and nothing is annotated:
+
+[source,java]
+----
+@UserMessage("Write a poem about {{topic}} in {{lines}} lines")
+String poem(String topic, int lines);
+----
+
+LangChain4j makes every parameter a template variable, so `@V` is a rename rather than a condition, and the component
+binds an un-annotated parameter from the `topic` and `lines` keys of the variables header. The name comes from
+LangChain4j's own `ParameterNameResolver`, so it is the key the AI Service will look the value up under, including under
+a runtime such as Quarkus that contributes its own resolver. Nothing binds the message body in that shape, because no
+parameter carries the user message.
+
+`@UserName` names the sender, never the question, so a parameter carrying it binds from the variables header as well,
+even when it is the only parameter of the method.
 
 Rules:
 
-* A method with multiple parameters must annotate every parameter with `@UserMessage`, `@V`, or `@MemoryId`.
-  This is stricter than LangChain4j on its own, which binds an un-annotated parameter as a template variable named
-  after the parameter. The component rejects that shape at route startup instead, because an unbound parameter in a
-  route is nearly always a mistake, and the parameter name is only available when the class was compiled with
-  `-parameters`.
 * At most one parameter can be annotated with `@UserMessage`.
 * Two parameters with the same `@V` variable name are rejected at route startup: they would silently feed from the same map key.
 * An empty `@V("")` template variable name is rejected at route startup.
 * At most one parameter can be annotated with `@MemoryId`.
+* An un-annotated parameter whose name is unavailable is rejected at route startup: a template variable cannot be named
+  after it. Annotate it with `@V("someName")`, or compile the AI Service interface with the `-parameters` compiler flag.
+* A `ChatRequestParameters` or `InvocationParameters` parameter is rejected at route startup. Both carry values the
+  caller of the AI Service supplies, which a route does not: `ChatRequestParameters` overrides the model settings of a
+  single call, and `InvocationParameters` carries per-invocation data down to retrievers, tools and listeners without
+  reaching the model. Leaving them unset is not an option either, because LangChain4j rejects a null one on every
+  invocation. Configure the model on the AI Service, and pass route data through the variables header.
 * The `CamelLangChain4jServiceVariables` and `CamelLangChain4jServiceMemoryId` headers are required at runtime when the method has `@V` or `@MemoryId` parameters. A missing header fails the exchange with an exception caused by `NoSuchHeaderException`, so `onException(NoSuchHeaderException.class)` matches it. A variables map that lacks a `@V` variable's key fails the exchange with an `IllegalArgumentException` naming the variable.
 * Zero-parameter methods are supported. Use a method-level `@UserMessage("...")` template. The message body is ignored.
 * A non-void method's return value becomes the new message body; a `null` return sets the body to `null`. A void method leaves the body unchanged.

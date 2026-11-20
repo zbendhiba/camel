@@ -195,7 +195,22 @@ Parameters are bound from the exchange:
 | `@V("name")` | the `"name"` key of the `CamelLangChain4jServiceVariables` map header
 | `@MemoryId` | the `CamelLangChain4jServiceMemoryId` header
 | the only parameter, un-annotated | the message body
+| any other parameter | the key of the `CamelLangChain4jServiceVariables` map header named after it
 |===
+
+The last row follows LangChain4j rather than narrowing it. `findTemplateVariables` makes every parameter a template
+variable keyed by `ParameterNameResolver.name`, so `@V` renames a variable and never enables one, and the standard
+shape `@UserMessage("... {topic} ...") String poem(String topic, int lines)` needs no annotation at all. Asking that
+SPI for the name rather than reading it reflectively is what makes the binding agree with the AI Service under a
+runtime that contributes its own resolver, Quarkus among them. The producer has to look the name up on the AI Service
+interface, because bean binding resolves the method on the registered instance and a JDK proxy, which
+`AiServices.builder(...).build()` returns, declares its methods without the `MethodParameters` attribute.
+
+Two parameter types are refused at startup instead: `ChatRequestParameters`, which overrides the model settings of one
+call, and `InvocationParameters`, which carries caller data down to retrievers, tools and listeners. Both are the
+plumbing of a Java caller and an exchange holds nothing to fill them from, while LangChain4j finds such an argument by
+its declared type and rejects a null one, so every message would fail. A route passes its own data through the
+variables header, and configures the model on the AI Service.
 
 Template variables come from one map header rather than one header per variable. A header
 per variable collided with the memory ID header and leaked variable names into the header
