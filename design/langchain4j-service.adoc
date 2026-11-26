@@ -156,7 +156,13 @@ method.
 
 * Creating or configuring AI Services. That is `camel-langchain4j-agent`'s job.
 * A consumer. There is nothing to consume from an AI Service.
-* Streaming. Methods returning `TokenStream` are out of scope for this version.
+* Streaming, asynchronous and reactive results. A method returning `TokenStream`,
+  `CompletableFuture`, `CompletionStage`, `Flow.Publisher` or a type a LangChain4j adapter
+  on the classpath turns into one of those is out of scope for this version, and refused at
+  route startup. Which types those are depends on the user's classpath, so the component asks
+  the same `TokenStreamAdapter`, `CompletableFutureAdapter` and `PublisherAdapter` service
+  loader implementations LangChain4j asks, instead of naming Reactor or Mutiny types it does
+  not depend on.
 * Property-driven configuration for YAML, the CLI or Kaoto. A Java-built bean is required
   by design.
 
