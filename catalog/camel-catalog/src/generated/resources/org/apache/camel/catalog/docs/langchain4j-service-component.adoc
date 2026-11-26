@@ -18,7 +18,7 @@ The LangChain4j Service component invokes user-defined https://docs.langchain4j.
 
 The component does not create or configure AI Services. It performs registry lookup and method invocation only.
 
-Streaming responses, such as AI Service methods returning `TokenStream`, are not supported in this version. Methods must return a synchronous result.
+Streaming, asynchronous and reactive responses are not supported in this version. Methods must return a synchronous result: a `String`, an enum, a POJO, a `List`, a `Set`, a `Result<T>` or an image. A method returning `TokenStream`, `CompletableFuture`, `CompletionStage`, `Flow.Publisher`, or a type a LangChain4j adapter on your classpath turns into one of those, such as `Flux` with `langchain4j-reactor`, is rejected when the route starts.
 
 == Why not the bean component?
 
@@ -275,7 +275,7 @@ Startup failures. These fail route startup, before any message flows:
 * The service exposes several methods and no `method` parameter is set.
 * The `method` parameter names a method that does not exist.
 * The method name is overloaded.
-* The method returns `TokenStream`. Streaming is not supported, and nothing would ever subscribe to the stream.
+* The method returns a streaming, asynchronous or reactive type. Nothing in the route would subscribe to it or complete it, so the body would carry an object that never emits and a failure of the model would surface later, as a type conversion error.
 * Parameter binding is ambiguous or invalid, such as conflicting annotations on one parameter, multiple `@UserMessage` or `@MemoryId` parameters, un-annotated parameters on a multi-parameter method, or an empty, colliding, or duplicated `@V` template variable name.
 
 The service lookup and these validations run when the producer starts. With `lazyStartProducer=true` the route starts anyway and the validations run on the first message instead, so the failure routes to the Camel error handler like any other exchange failure.
