@@ -20,6 +20,8 @@ import java.lang.annotation.Annotation;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -27,6 +29,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Flow;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import dev.langchain4j.invocation.InvocationParameters;
@@ -37,6 +42,10 @@ import dev.langchain4j.service.TokenStream;
 import dev.langchain4j.service.UserMessage;
 import dev.langchain4j.service.UserName;
 import dev.langchain4j.service.V;
+import dev.langchain4j.spi.ServiceHelper;
+import dev.langchain4j.spi.services.CompletableFutureAdapter;
+import dev.langchain4j.spi.services.PublisherAdapter;
+import dev.langchain4j.spi.services.TokenStreamAdapter;
 import org.apache.camel.Exchange;
 import org.apache.camel.NoSuchBeanException;
 import org.apache.camel.NoSuchHeaderException;
@@ -261,21 +270,81 @@ public class LangChain4jServiceProducer extends DefaultProducer {
     /**
      * Rejects a return type the producer cannot deliver to the route.
      * <p>
-     * A method returning {@link TokenStream} hands back a stream nobody subscribes to: the producer would set it as the
-     * message body, the route would carry an object that never emits, and the caller would see neither an answer nor an
-     * error. The return type is known when the producer starts, so this fails there rather than silently at runtime.
+     * A streaming, asynchronous or reactive method hands back an object nobody subscribes to: the producer would set it
+     * as the message body, the route would carry an object that never emits, and the caller would see neither an answer
+     * nor an error. A failure of the model would surface later and elsewhere, as a type conversion error. The return
+     * type is known when the producer starts, so this fails there rather than silently at runtime.
+     * <p>
+     * Which types those are is not a fixed list. Besides {@link TokenStream} and the asynchronous types LangChain4j
+     * supports itself, {@link CompletionStage} (so {@code CompletableFuture} too) and {@link Flow.Publisher}, it adapts
+     * whatever the {@link TokenStreamAdapter}, {@link CompletableFutureAdapter} and {@link PublisherAdapter}
+     * implementations on the classpath claim, which is how {@code langchain4j-reactor} adds {@code Flux}. So the
+     * producer asks those same service loader implementations rather than naming third-party types it does not depend
+     * on.
      *
-     * @throws IllegalArgumentException if the method returns a streaming type
+     * @throws IllegalArgumentException if the method returns a streaming, asynchronous or reactive type
      */
     private void validateReturnType() {
-        if (TokenStream.class.isAssignableFrom(targetMethod.getReturnType())) {
+        Class<?> rawReturnType = targetMethod.getReturnType();
+        boolean undeliverable = TokenStream.class.isAssignableFrom(rawReturnType)
+                || CompletionStage.class.isAssignableFrom(rawReturnType)
+                || Flow.Publisher.class.isAssignableFrom(rawReturnType)
+                || isAdaptedByLangChain4j(genericReturnType());
+
+        if (undeliverable) {
             throw new IllegalArgumentException(
                     "Method '" + targetMethod.getName() + "' of AI Service '" + getEndpoint().getServiceName()
                                                + "' (endpoint: " + getEndpoint().getEndpointUri()
-                                               + ") returns " + targetMethod.getReturnType().getName()
-                                               + ". Streaming responses are not supported: the method must return a"
-                                               + " synchronous result.");
+                                               + ") returns " + rawReturnType.getName()
+                                               + ". Streaming, asynchronous and reactive responses are not supported:"
+                                               + " the method must return a synchronous result.");
         }
+    }
+
+    /**
+     * Asks the adapters on the classpath whether they turn a {@code TokenStream}, a {@code CompletableFuture} or a
+     * {@code Flow.Publisher} into this return type, which is what makes it asynchronous or reactive.
+     *
+     * @param  returnType the generic return type of the method
+     * @return            true when one of the adapters claims the type
+     */
+    private static boolean isAdaptedByLangChain4j(Type returnType) {
+        for (TokenStreamAdapter adapter : ServiceHelper.loadFactories(TokenStreamAdapter.class)) {
+            if (adapter.canAdaptTokenStreamTo(returnType)) {
+                return true;
+            }
+        }
+        for (CompletableFutureAdapter adapter : ServiceHelper.loadFactories(CompletableFutureAdapter.class)) {
+            if (adapter.canAdapt(returnType)) {
+                return true;
+            }
+        }
+        for (PublisherAdapter adapter : ServiceHelper.loadFactories(PublisherAdapter.class)) {
+            if (adapter.canAdapt(returnType)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Finds the generic return type to hand to the adapters.
+     * <p>
+     * A JDK proxy is generated without a signature attribute, so a proxy method reports {@code Flux} where the
+     * interface declares {@code Flux<String>}, and an adapter that requires a parameterized type, as the Reactor one
+     * does, would not recognize it. So the producer reads the generic return type off the declaration that carries one,
+     * which is the declaration LangChain4j itself sees.
+     *
+     * @return the generic return type of the declaration that carries one, or the resolved method's own when none does
+     */
+    private Type genericReturnType() {
+        Type own = targetMethod.getGenericReturnType();
+        if (own instanceof ParameterizedType) {
+            return own;
+        }
+        Method declaration = findDeclaration(serviceInstance.getClass(),
+                method -> method.getGenericReturnType() instanceof ParameterizedType);
+        return declaration != null ? declaration.getGenericReturnType() : own;
     }
 
     /**
@@ -554,21 +623,26 @@ public class LangChain4jServiceProducer extends DefaultProducer {
         if (own.length == 0 || carriesParameterNames(own)) {
             return own;
         }
-        Method declaration = declarationCarryingParameterNames(serviceInstance.getClass());
+        Method declaration = findDeclaration(serviceInstance.getClass(),
+                method -> carriesParameterNames(method.getParameters()));
         return declaration != null ? declaration.getParameters() : own;
     }
 
     /**
-     * Searches a type and what it extends for a declaration of the resolved method that carries parameter names.
+     * Searches a type and what it extends for a declaration of the resolved method that satisfies a criterion.
+     * <p>
+     * Both callers need something the resolved method does not carry when bean binding resolved it on a proxy: the
+     * parameter names, and the generic return type.
      *
-     * @param  type the type to search, with its superclass and its interfaces
-     * @return      the declaration, or null when this branch of the hierarchy has none
+     * @param  type      the type to search, with its superclass and its interfaces
+     * @param  criterion what the declaration must carry
+     * @return           the declaration, or null when this branch of the hierarchy has none
      */
-    private Method declarationCarryingParameterNames(Class<?> type) {
+    private Method findDeclaration(Class<?> type, Predicate<Method> criterion) {
         // the order bean binding introspects in: the type, then its superclass, then its interfaces
         try {
             Method declared = type.getDeclaredMethod(targetMethod.getName(), targetMethod.getParameterTypes());
-            if (carriesParameterNames(declared.getParameters())) {
+            if (criterion.test(declared)) {
                 return declared;
             }
         } catch (NoSuchMethodException e) {
@@ -576,13 +650,13 @@ public class LangChain4jServiceProducer extends DefaultProducer {
         }
         Class<?> superClass = type.getSuperclass();
         if (superClass != null && !superClass.equals(Object.class)) {
-            Method found = declarationCarryingParameterNames(superClass);
+            Method found = findDeclaration(superClass, criterion);
             if (found != null) {
                 return found;
             }
         }
         for (Class<?> implemented : type.getInterfaces()) {
-            Method found = declarationCarryingParameterNames(implemented);
+            Method found = findDeclaration(implemented, criterion);
             if (found != null) {
                 return found;
             }

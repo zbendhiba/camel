@@ -18,6 +18,7 @@ package org.apache.camel.component.langchain4j.service;
 
 import java.io.Serializable;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 import dev.langchain4j.agentic.Agent;
 import dev.langchain4j.agentic.internal.AgenticScopeOwner;
@@ -34,6 +35,7 @@ import org.apache.camel.FailedToStartRouteException;
 import org.apache.camel.NoSuchBeanException;
 import org.apache.camel.RuntimeCamelException;
 import org.apache.camel.component.langchain4j.service.support.MockAiServices;
+import org.apache.camel.component.langchain4j.service.support.ReactiveBox;
 import org.apache.camel.component.langchain4j.service.support.UnnamedParameterAiServices;
 import org.junit.jupiter.api.Test;
 
@@ -74,6 +76,15 @@ class LangChain4jServiceValidationTest extends LangChain4jServiceTestSupport {
 
     public interface StreamingService {
         TokenStream chat(@UserMessage String text);
+    }
+
+    public interface AsyncService {
+        CompletableFuture<String> chat(@UserMessage String text);
+    }
+
+    // ReactiveBox is only reactive because ReactiveBoxAdapter, registered through META-INF/services, says so
+    public interface ReactiveService {
+        ReactiveBox<String> chat(@UserMessage String text);
     }
 
     public interface DuplicateMemoryIdService {
@@ -406,8 +417,40 @@ class LangChain4jServiceValidationTest extends LangChain4jServiceTestSupport {
                 .as("nothing subscribes to a TokenStream the producer would set as the body, so the route would carry "
                     + "an object that never emits; the return type is known at startup and must fail there")
                 .isInstanceOf(FailedToStartRouteException.class)
-                .hasMessageContaining("Streaming responses are not supported")
+                .hasMessageContaining("Streaming, asynchronous and reactive responses are not supported")
                 .hasMessageContaining(TokenStream.class.getName());
+    }
+
+    @Test
+    void testAsyncReturnTypeIsRejected() {
+        context.getRegistry().bind("myAssistant", MockAiServices.create(AsyncService.class));
+
+        assertThatThrownBy(() -> {
+            addRouteTo("langchain4j-service:myAssistant");
+            context.start();
+        })
+                .as("LangChain4j accepts a CompletableFuture as the return type of an AI Service, but nothing in the "
+                    + "route completes it: the body would carry a future, and a failure of the model would surface "
+                    + "later as a type conversion error")
+                .isInstanceOf(FailedToStartRouteException.class)
+                .hasMessageContaining("Streaming, asynchronous and reactive responses are not supported")
+                .hasMessageContaining(CompletableFuture.class.getName());
+    }
+
+    @Test
+    void testReactiveReturnTypeClaimedByAnAdapterIsRejected() {
+        context.getRegistry().bind("myAssistant", MockAiServices.create(ReactiveService.class));
+
+        assertThatThrownBy(() -> {
+            addRouteTo("langchain4j-service:myAssistant");
+            context.start();
+        })
+                .as("which types are reactive depends on the adapters the user has on the classpath, so the producer "
+                    + "asks them rather than naming third-party types; the adapter only claims a parameterized type, "
+                    + "which the proxy does not report, so this also pins reading the return type off the interface")
+                .isInstanceOf(FailedToStartRouteException.class)
+                .hasMessageContaining("Streaming, asynchronous and reactive responses are not supported")
+                .hasMessageContaining(ReactiveBox.class.getName());
     }
 
     @Test
