@@ -28,6 +28,10 @@ Camel ships several AI components. Each documents itself well in isolation, but 
 | xref:langchain4j-agent-component.adoc[LangChain4j Agent]
 | Multi-turn tool calling, guardrails, memory, concurrent tool execution. Complements xref:others:openai-mcp.adoc[MCP Tool Calling] for OpenAI-native agentic loops
 
+| An AI Service interface you already wrote with LangChain4j's own annotations
+| xref:langchain4j-service-component.adoc[LangChain4j Service]
+| Calls the service you built, typed interface and all, from a route. The body is the user message, headers carry the template variables and the memory id. Use it when the service, its tools and its memory are yours to configure; use xref:langchain4j-agent-component.adoc[LangChain4j Agent] when you want Camel to build the agent for you
+
 | Spring Boot + Spring AI stack
 | xref:spring-ai-chat-component.adoc[Spring AI Chat]
 | When the application already standardizes on Spring AI beans
@@ -369,7 +373,7 @@ WARNING: These SDKs retry internally before Camel sees the failure, twice by def
 
 === Structured error exchange properties
 
-All LangChain4j-based producers (`langchain4j-chat`, `langchain4j-agent`, `langchain4j-embeddings`), the OpenAI component, and Spring AI chat set two exchange properties on failure **before** the underlying exception propagates. Classification is independent of GenAI observability — it works when observability is disabled or `camel-ai-observability` is not on the classpath.
+All LangChain4j-based producers (`langchain4j-chat`, `langchain4j-agent`, `langchain4j-embeddings`, `langchain4j-service`), the OpenAI component, and Spring AI chat set two exchange properties on failure **before** the underlying exception propagates. Classification is independent of GenAI observability — it works when observability is disabled or `camel-ai-observability` is not on the classpath.
 
 [cols="2,3"]
 |===
@@ -393,7 +397,7 @@ onException(RetriableException.class, RateLimitException.class)
     .redeliveryDelay(2000);
 ----
 
-For OpenAI-specific detail see xref:openai-component.adoc#_structured_error_exchange_properties[OpenAI structured error properties]. For LangChain4j chat see xref:langchain4j-chat-component.adoc#_structured_error_exchange_properties[LangChain4j Chat structured error properties]. For LangChain4j agent and embeddings see xref:langchain4j-agent-component.adoc#_structured_error_exchange_properties[LangChain4j Agent structured error properties] and xref:langchain4j-embeddings-component.adoc#_structured_error_exchange_properties[LangChain4j Embeddings structured error properties]. For Spring AI chat see xref:spring-ai-chat-component.adoc#_structured_error_exchange_properties[Spring AI Chat structured error properties].
+For OpenAI-specific detail see xref:openai-component.adoc#_structured_error_exchange_properties[OpenAI structured error properties]. For LangChain4j chat see xref:langchain4j-chat-component.adoc#_structured_error_exchange_properties[LangChain4j Chat structured error properties]. For LangChain4j agent and embeddings see xref:langchain4j-agent-component.adoc#_structured_error_exchange_properties[LangChain4j Agent structured error properties] and xref:langchain4j-embeddings-component.adoc#_structured_error_exchange_properties[LangChain4j Embeddings structured error properties]. For a user-built AI Service see xref:langchain4j-service-component.adoc#_structured_error_exchange_properties[LangChain4j Service structured error properties]. For Spring AI chat see xref:spring-ai-chat-component.adoc#_structured_error_exchange_properties[Spring AI Chat structured error properties].
 
 For the per-component detail see xref:openai-component.adoc#_targeting_sdk_exceptions_with_onexception[OpenAI error handling] and xref:langchain4j-chat-component.adoc#_error_handling[LangChain4j Chat error handling].
 
@@ -438,5 +442,6 @@ A typical resume-processing pipeline (the use case from community feedback):
 * xref:openai-component.adoc[OpenAI Component] — chat, MCP, embeddings, audio, structured output
 * xref:langchain4j-chat-component.adoc[LangChain4j Chat] — multi-provider chat and RAG
 * xref:langchain4j-agent-component.adoc[LangChain4j Agent] — agents, tools, guardrails
+* xref:langchain4j-service-component.adoc[LangChain4j Service] — calling an AI Service you built yourself
 * xref:others:openai-providers.adoc[OpenAI-Compatible Providers] — Ollama, vLLM, local LLMs
 * xref:others:openai-mcp.adoc[MCP Tool Calling] — agentic tool loops on OpenAI

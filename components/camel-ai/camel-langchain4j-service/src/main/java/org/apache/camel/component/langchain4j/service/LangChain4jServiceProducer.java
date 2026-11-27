@@ -49,6 +49,7 @@ import dev.langchain4j.spi.services.TokenStreamAdapter;
 import org.apache.camel.Exchange;
 import org.apache.camel.NoSuchBeanException;
 import org.apache.camel.NoSuchHeaderException;
+import org.apache.camel.component.ai.observability.GenAiErrorSupport;
 import org.apache.camel.component.bean.BeanInfo;
 import org.apache.camel.component.bean.MethodInfo;
 import org.apache.camel.support.DefaultProducer;
@@ -704,6 +705,9 @@ public class LangChain4jServiceProducer extends DefaultProducer {
         } catch (InvocationTargetException e) {
             // Unwrap and propagate the original cause, so onException clauses match its real type
             Throwable cause = e.getCause();
+            // Classify it first, so a route can branch on CamelAiErrorCategory instead of matching
+            // every LangChain4j exception class, as the other LangChain4j producers let it do
+            GenAiErrorSupport.apply(exchange, cause);
             if (cause instanceof Exception) {
                 throw (Exception) cause;
             } else if (cause instanceof Error) {

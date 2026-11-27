@@ -18,6 +18,9 @@ package org.apache.camel.component.langchain4j.service;
 
 import java.io.IOException;
 
+import dev.langchain4j.exception.RateLimitException;
+import dev.langchain4j.model.moderation.Moderation;
+import dev.langchain4j.service.ModerationException;
 import dev.langchain4j.service.UserMessage;
 import dev.langchain4j.service.V;
 import org.apache.camel.CamelExecutionException;
@@ -25,6 +28,8 @@ import org.apache.camel.Exchange;
 import org.apache.camel.NoSuchHeaderException;
 import org.apache.camel.RoutesBuilder;
 import org.apache.camel.builder.RouteBuilder;
+import org.apache.camel.component.ai.observability.GenAiErrorCategory;
+import org.apache.camel.component.ai.observability.GenAiErrorProperties;
 import org.apache.camel.component.mock.MockEndpoint;
 import org.apache.camel.spi.Registry;
 import org.apache.camel.test.junit6.CamelTestSupport;
@@ -82,6 +87,18 @@ class LangChain4jServiceExceptionTest extends CamelTestSupport {
         };
         registry.bind("errorService", errorService);
 
+        // Mock AI Service that throws the exception a LangChain4j provider raises when the quota is exhausted
+        FailingService rateLimitedService = text -> {
+            throw new RateLimitException("quota exceeded");
+        };
+        registry.bind("rateLimitedService", rateLimitedService);
+
+        // Mock AI Service that throws what a @Moderate service throws when moderation refuses the answer
+        FailingService moderatedService = text -> {
+            throw new ModerationException("flagged", Moderation.flagged("violent content"));
+        };
+        registry.bind("moderatedService", moderatedService);
+
         // Binds a template variable, so invoking it without the variables header fails the exchange
         VariableService variableService = (text, context) -> "answered with " + context;
         registry.bind("variableService", variableService);
@@ -109,6 +126,21 @@ class LangChain4jServiceExceptionTest extends CamelTestSupport {
 
                 from("direct:error")
                         .to("langchain4j-service:errorService");
+
+                // Provider failures the shared classifier knows, each captured so the test can read the properties
+                from("direct:rateLimited")
+                        .onException(RateLimitException.class)
+                            .handled(true)
+                            .to("mock:rateLimitError")
+                        .end()
+                        .to("langchain4j-service:rateLimitedService");
+
+                from("direct:moderated")
+                        .onException(ModerationException.class)
+                            .handled(true)
+                            .to("mock:moderationError")
+                        .end()
+                        .to("langchain4j-service:moderatedService");
 
                 // A missing required header must be matchable by the Camel exception it is caused by
                 from("direct:missingHeader")
@@ -192,6 +224,71 @@ class LangChain4jServiceExceptionTest extends CamelTestSupport {
                 .hasMessage("Service failure");
     }
 
+    /**
+     * Tests that a provider failure reaches the error handler as a category, which is the contract every other
+     * LangChain4j producer holds and the AI LLM integration guide documents.
+     */
+    @Test
+    void testRateLimitFailureIsClassified() throws Exception {
+        MockEndpoint rateLimitError = getMockEndpoint("mock:rateLimitError");
+        rateLimitError.expectedMessageCount(1);
+
+        template.sendBody("direct:rateLimited", "test message");
+
+        rateLimitError.assertIsSatisfied();
+
+        Exchange failed = rateLimitError.getReceivedExchanges().get(0);
+
+        assertThat(failed.getProperty(GenAiErrorProperties.ERROR_CATEGORY, String.class))
+                .as("a quota failure must carry its category, so a route branches on five values instead of "
+                    + "matching every LangChain4j exception class")
+                .isEqualTo(GenAiErrorCategory.RATE_LIMIT.name());
+        assertThat(failed.getProperty(GenAiErrorProperties.RETRY_AFTER_MILLIS))
+                .as("a LangChain4j exception exposes no Retry-After header, that property is OpenAI SDK only")
+                .isNull();
+    }
+
+    /**
+     * Tests the guardrail case: a moderated AI Service refusing its answer is a validation failure, classified by the
+     * shared classifier without the component knowing anything about moderation.
+     */
+    @Test
+    void testModerationFailureIsClassifiedAsValidation() throws Exception {
+        MockEndpoint moderationError = getMockEndpoint("mock:moderationError");
+        moderationError.expectedMessageCount(1);
+
+        template.sendBody("direct:moderated", "test message");
+
+        moderationError.assertIsSatisfied();
+
+        Exchange failed = moderationError.getReceivedExchanges().get(0);
+
+        assertThat(failed.getProperty(GenAiErrorProperties.ERROR_CATEGORY, String.class))
+                .as("a moderation refusal is a validation failure, not a server error, so a route does not retry it")
+                .isEqualTo(GenAiErrorCategory.VALIDATION.name());
+    }
+
+    /**
+     * Tests that a failure the classifier does not recognise still carries a category, so a route reading the property
+     * never has to handle a null.
+     */
+    @Test
+    void testUnrecognisedFailureStillCarriesACategory() throws Exception {
+        MockEndpoint mockError = getMockEndpoint("mock:error");
+        mockError.expectedMessageCount(1);
+
+        template.sendBody("direct:runtimeException", "test message");
+
+        mockError.assertIsSatisfied();
+
+        Exchange failed = mockError.getReceivedExchanges().get(0);
+
+        assertThat(failed.getProperty(GenAiErrorProperties.ERROR_CATEGORY, String.class))
+                .as("a plain RuntimeException belongs to no provider, and the property is still set so a route "
+                    + "reading it never gets a null")
+                .isEqualTo(GenAiErrorCategory.UNKNOWN.name());
+    }
+
     @Test
     void testMissingHeaderIsMatchedByItsCamelException() throws Exception {
         MockEndpoint headerError = getMockEndpoint("mock:headerError");
@@ -209,5 +306,10 @@ class LangChain4jServiceExceptionTest extends CamelTestSupport {
                     + "than on the thrown type")
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasRootCauseInstanceOf(NoSuchHeaderException.class);
+
+        assertThat(failed.getProperty(GenAiErrorProperties.ERROR_CATEGORY))
+                .as("a binding failure happens before the AI Service method is called, so it is a route authoring "
+                    + "error and carries no AI error category")
+                .isNull();
     }
 }
