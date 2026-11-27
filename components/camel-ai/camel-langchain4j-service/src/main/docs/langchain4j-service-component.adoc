@@ -293,6 +293,39 @@ onException(dev.langchain4j.exception.ModelNotFoundException.class)
     .setBody(constant("The model is not available"));
 ----
 
+=== Structured error exchange properties
+
+When the AI Service method throws, Camel classifies the failure and sets structured metadata on the exchange **before** the exception propagates. This works even when GenAI observability is disabled or `camel-ai-observability` is not on the classpath.
+
+[cols="2,3"]
+|===
+| Exchange property | Meaning
+
+| `CamelAiErrorCategory` | Coarse category derived from the exception, walking its cause chain: `RATE_LIMIT`, `SERVER_ERROR`, `VALIDATION`, `AUTH`, or `UNKNOWN`
+| `CamelAiRetryAfterMillis` | Retry delay in milliseconds, parsed from an OpenAI `Retry-After` header; populated for OpenAI SDK failures only
+|===
+
+A category lets a route branch on the nature of the failure without matching every LangChain4j exception class:
+
+[source,java]
+----
+onException(Exception.class)
+    .onWhen(exchangeProperty("CamelAiErrorCategory").isEqualTo("RATE_LIMIT"))
+    .maximumRedeliveries(3)
+    .redeliveryDelay(2000);
+
+onException(Exception.class)
+    .onWhen(exchangeProperty("CamelAiErrorCategory").isEqualTo("AUTH"))
+    .handled(true)
+    .to("direct:alertOperator");
+----
+
+A `@Moderate` AI Service whose moderation refuses the response throws `ModerationException`, which is classified as `VALIDATION`.
+
+A failure that happens before the method is called, such as a null body where a user message is expected or a missing `@V` header, is a route authoring error rather than a model failure and sets no category.
+
+See xref:ai-llm-integration-guide.adoc#_structured_error_exchange_properties[AI LLM integration guide] for the same properties across the other AI components.
+
 == Observability
 
 The component relies on default Camel endpoint spans. The span of the `to` step carries the endpoint URI, which includes the service name and the method. The component adds no custom tracing in this version.

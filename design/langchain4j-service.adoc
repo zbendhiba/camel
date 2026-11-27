@@ -142,7 +142,12 @@ of the AI-shaped work:
 Observability follows the same ownership split. Tokens, model and latency come from
 LangChain4j and its integrations. The component adds no tracing of its own and relies on
 the default Camel endpoint span, whose URI already carries the service name and the
-method.
+method. Error classification is the exception, because it is route-side: when the AI
+Service method throws, the component classifies the failure into `CamelAiErrorCategory`
+before the exception propagates, so a route branches on a category instead of matching
+every LangChain4j exception class. That is the same contract the other LangChain4j
+producers hold, and the shared classifier maps `ModerationException` too, so a guardrail
+refusal lands in `VALIDATION` without the component knowing about guardrails.
 
 == Goals
 
@@ -150,7 +155,10 @@ method.
 * Invoke LangChain4j agents and agentic workflows the same way.
 * Bind method parameters from the exchange following LangChain4j's own annotations.
 * Fail at route startup, not on the first message, for anything checkable statically.
-* Add no configuration surface and no runtime dependency beyond `langchain4j` itself.
+* Add no configuration surface, and no runtime dependency on a model provider. Besides
+  `langchain4j` itself and Camel's own bean binding, the only dependency is
+  `camel-ai-observability-api`, for the `CamelAiErrorCategory` classification the other
+  LangChain4j producers already set on failure.
 
 == Non-Goals
 
