@@ -797,10 +797,17 @@ public class LangChain4jServiceProducer extends DefaultProducer {
             if (variables == null) {
                 throw new NoSuchHeaderException(exchange, LangChain4jServiceHeaders.VARIABLES, parameterType);
             }
+            // A map answers null both for a key it does not hold and for a key held with a null value. LangChain4j
+            // tells those two apart when it renders the template, so the route author sees the same distinction here
+            if (!variables.containsKey(variableName)) {
+                throw new IllegalArgumentException(
+                        "Template variable '" + variableName + "' is missing from the '"
+                                                   + LangChain4jServiceHeaders.VARIABLES + "' map header");
+            }
             Object value = variables.get(variableName);
             if (value == null) {
                 throw new IllegalArgumentException(
-                        "Template variable '" + variableName + "' not found in the '"
+                        "Template variable '" + variableName + "' is null in the '"
                                                    + LangChain4jServiceHeaders.VARIABLES + "' map header");
             }
             // Use Camel type conversion

@@ -292,7 +292,7 @@ class LangChain4jServiceParameterBindingTest extends LangChain4jServiceTestSuppo
                 .isInstanceOf(CamelExecutionException.class)
                 .cause()
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("Template variable 'context' not found in the 'CamelLangChain4jServiceVariables'");
+                .hasMessageContaining("Template variable 'context' is missing from the 'CamelLangChain4jServiceVariables'");
     }
 
     @Test
