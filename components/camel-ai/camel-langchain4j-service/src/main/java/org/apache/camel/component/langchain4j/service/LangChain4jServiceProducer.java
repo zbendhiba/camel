@@ -249,21 +249,22 @@ public class LangChain4jServiceProducer extends DefaultProducer {
     }
 
     /**
-     * Checks if a method is a business method (abstract instance method, not default, static, or Object method).
+     * Checks whether a method is a business method of the AI Service, one the producer can invoke on the registered
+     * instance.
+     * <p>
+     * Camel's bean binding has already discarded the {@link Object} and {@link java.lang.reflect.Proxy} methods, so
+     * what is left to reject is a {@code static} method, never invoked on the instance, and {@code toString()}, which
+     * bean binding keeps. A {@code default} method is a candidate like any other: it is callable, and a service built
+     * by a framework implements it as a concrete method anyway, so there would be no way to tell it apart.
      *
      * @param  info the method to check, as Camel's bean binding describes it
-     * @return      true if the method is a business method
+     * @return      true if the producer can invoke the method
      */
     private boolean isBusinessMethod(MethodInfo info) {
-        // A static method is never invoked on the instance. A default method, on the other hand, is a candidate like
-        // any other: it is callable, and a service built by a framework implements it as a concrete method anyway, so
-        // there would be no way to tell it apart
         if (info.isStaticMethod()) {
             return false;
         }
 
-        // Camel's bean binding already discards equals, hashCode and the other java.lang.Object and java.lang.Proxy
-        // method names, but not toString
         Method method = info.getMethod();
         return !(method.getName().equals("toString") && method.getParameterCount() == 0);
     }
