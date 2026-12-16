@@ -474,13 +474,17 @@ public class MethodInfo {
      * {@link BeanInfo} builds, which keeps every declared parameter, in order. A {@link MethodInfo} constructed
      * directly with a filtered parameter list does not line up with {@link Method#getParameters()}.
      *
+     * Every array is a copy. {@link BeanInfo} caches this {@link MethodInfo} and shares it with every other user of the
+     * bean, so what a caller does to the arrays it is given reaches no one else.
+     *
      * @return one array of annotations per parameter, empty when the method takes no parameter
      * @since  4.24
      */
     public Annotation[][] getParameterAnnotations() {
         Annotation[][] answer = new Annotation[parameters.size()][];
         for (int i = 0; i < parameters.size(); i++) {
-            answer[i] = parameters.get(i).getAnnotations();
+            Annotation[] annotations = parameters.get(i).getAnnotations();
+            answer[i] = annotations != null ? annotations.clone() : null;
         }
         return answer;
     }

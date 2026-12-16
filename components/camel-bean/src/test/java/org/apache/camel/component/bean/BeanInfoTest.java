@@ -16,6 +16,7 @@
  */
 package org.apache.camel.component.bean;
 
+import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -29,6 +30,7 @@ import net.bytebuddy.implementation.bind.annotation.RuntimeType;
 import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
 import org.apache.camel.Handler;
+import org.apache.camel.Header;
 import org.apache.camel.spi.Registry;
 import org.apache.camel.support.DefaultExchange;
 import org.junit.jupiter.api.BeforeEach;
@@ -144,6 +146,41 @@ public class BeanInfoTest {
         assertEquals(Exchange.class, mi.getMethod().getParameterTypes()[0]);
     }
 
+    @Test
+    public void testParameterAnnotationsOfTheInterface() {
+        BeanInfo info = new BeanInfo(context, MyAnnotatedClass.class);
+
+        Annotation[][] annotations = methodInfoOf(info, "myMethod").getParameterAnnotations();
+
+        assertEquals(2, annotations.length);
+        assertEquals(1, annotations[0].length);
+        assertEquals(Header.class, annotations[0][0].annotationType());
+        assertEquals("foo", ((Header) annotations[0][0]).value());
+        assertEquals(0, annotations[1].length);
+    }
+
+    @Test
+    public void testParameterAnnotationsAreCopies() {
+        BeanInfo info = new BeanInfo(context, MyAnnotatedClass.class);
+        MethodInfo methodInfo = methodInfoOf(info, "myMethod");
+
+        Annotation[][] annotations = methodInfo.getParameterAnnotations();
+        annotations[0][0] = null;
+
+        // BeanInfo caches this MethodInfo and shares it with every other user of the bean, so what a caller does to
+        // the arrays it was given must not reach the next one
+        assertNotNull(methodInfo.getParameterAnnotations()[0][0]);
+    }
+
+    private static MethodInfo methodInfoOf(BeanInfo info, String name) {
+        MethodInfo methodInfo = info.getMethods().stream()
+                .filter(candidate -> candidate.getMethod().getName().equals(name))
+                .findFirst()
+                .orElse(null);
+        assertNotNull(methodInfo, "the bean has no method " + name);
+        return methodInfo;
+    }
+
     private Object buildProxyObject() {
         try {
             return new ByteBuddy()
@@ -198,6 +235,17 @@ public class BeanInfoTest {
     public static class MyDerivedClass extends MyClass {
         @Override
         public void myMethod() {
+        }
+    }
+
+    public interface MyAnnotatedInterface {
+        String myMethod(@Header("foo") String header, String body);
+    }
+
+    public static class MyAnnotatedClass implements MyAnnotatedInterface {
+        @Override
+        public String myMethod(String header, String body) {
+            return header + body;
         }
     }
 
