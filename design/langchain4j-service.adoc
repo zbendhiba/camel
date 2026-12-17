@@ -296,9 +296,7 @@ are substituted from the arguments of the call and an unknown one fails the invo
 route whose body is untrusted carries the template on the method instead, with
 `@UserMessage("... {{it}}")`, which leaves the body a value. Prompt injection through the
 body is otherwise a property of the model and of the prompt the route author wrote, not of
-the invocation. Two points are worth keeping in mind: that one, and the memory ID, which
-comes from a header, so the usual `removeHeaders("Camel*")` hardening applies when a
-consumer maps untrusted input into headers.
+the invocation.
 
 == Testing
 

@@ -199,19 +199,11 @@ Assistant assistant = AiServices.builder(Assistant.class)
         .build();
 
 from("direct:chat")
-    .setHeader("CamelLangChain4jServiceMemoryId", header("sessionId"))
+    .setHeader(LangChain4jServiceHeaders.MEMORY_ID, constant("conversation-1"))
     .to("langchain4j-service:assistant");
 ----
 
 Each distinct memory ID keeps its own conversation history.
-
-[IMPORTANT]
-====
-The memory ID comes from a header. A sender that controls headers therefore selects which conversation
-history the AI Service reads and appends to. When a consumer maps untrusted input into headers, strip the
-component headers before the `to`, for example with `removeHeaders("CamelLangChain4jService*")`, and set the
-memory ID from a value the route trusts.
-====
 
 === Tool-enabled AI Services
 
