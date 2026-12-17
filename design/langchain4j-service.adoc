@@ -288,11 +288,15 @@ invoke, and building the AI Service, are trusted-side decisions, equivalent to w
 xref:bean-component.adoc[Bean] component already allows.
 
 Untrusted message data reaches the AI Service as the user message, as template variable
-values and as a memory ID. The component interprets none of it. Prompt injection through
-the body is a property of the model and of the prompt the route author wrote, not of the
-invocation. One point is worth keeping in mind: the memory ID comes from a header, so the
-usual `removeHeaders("Camel*")` hardening applies when a consumer maps untrusted input
-into headers.
+values and as a memory ID. The component interprets none of it. LangChain4j does: when the
+user message comes from an argument, that string is the prompt template, so its placeholders
+are substituted from the arguments of the call and an unknown one fails the invocation. A
+route whose body is untrusted carries the template on the method instead, with
+`@UserMessage("... {{it}}")`, which leaves the body a value. Prompt injection through the
+body is otherwise a property of the model and of the prompt the route author wrote, not of
+the invocation. Two points are worth keeping in mind: that one, and the memory ID, which
+comes from a header, so the usual `removeHeaders("Camel*")` hardening applies when a
+consumer maps untrusted input into headers.
 
 == Testing
 
