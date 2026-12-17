@@ -93,6 +93,8 @@ Rules:
   reaching the model. Leaving them unset is not an option either, because LangChain4j rejects a null one on every
   invocation. Configure the model on the AI Service, and pass route data through the variables header.
 * The `CamelLangChain4jServiceVariables` and `CamelLangChain4jServiceMemoryId` headers are required at runtime when the method has `@V` or `@MemoryId` parameters. A missing header fails the exchange with an exception caused by `NoSuchHeaderException`, so `onException(NoSuchHeaderException.class)` matches it. A variables map that lacks a `@V` variable's key fails the exchange with an `IllegalArgumentException` naming the variable.
+* A body bound to the user message becomes the prompt template itself, so the placeholders it contains are
+  substituted and an unknown one fails the exchange. See the note under <<_template_variables,Template variables>>.
 * Zero-parameter methods are supported. Use a method-level `@UserMessage("...")` template. The message body is ignored.
 * A non-void method's return value becomes the new message body; a `null` return sets the body to `null`. A void method leaves the body unchanged.
 
@@ -157,6 +159,29 @@ from("direct:analyze")
     .setHeader(LangChain4jServiceHeaders.VARIABLES, constant(Map.of("context", "background info")))
     .to("langchain4j-service:assistant");
 ----
+
+[IMPORTANT]
+====
+When the body carries the user message, LangChain4j uses it as the prompt template itself, not as a value inside one.
+Three things follow. A body containing `{{context}}` comes out with the value of that template variable substituted. A
+body containing a `{{name}}` the variables header does not fill makes the exchange fail. And every argument of the call
+is a template variable, so a sender that controls the body can name another parameter's variable and read its value
+back in the answer.
+
+Put the template on the method when the body is untrusted. The body is then a value, substituted into the template and
+never read as a template itself, so its braces stay literal:
+
+[source,java]
+----
+interface Assistant {
+    @UserMessage("Answer the question of a user: {{it}}")
+    String chat(String question);
+}
+----
+
+`{{it}}` is resolved from the only parameter rather than from its name, so it works whether or not the AI Service
+interface was compiled with `-parameters`.
+====
 
 === Memory ID for stateful AI Services
 

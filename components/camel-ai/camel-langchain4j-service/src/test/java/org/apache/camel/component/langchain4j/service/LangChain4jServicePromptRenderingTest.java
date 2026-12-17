@@ -23,6 +23,7 @@ import dev.langchain4j.service.AiServices;
 import dev.langchain4j.service.SystemMessage;
 import dev.langchain4j.service.UserMessage;
 import dev.langchain4j.service.V;
+import org.apache.camel.CamelExecutionException;
 import org.apache.camel.component.langchain4j.service.support.RecordingChatModel;
 import org.apache.camel.component.langchain4j.service.support.ToolCallingChatModel;
 import org.apache.camel.component.langchain4j.service.support.WeatherReport;
@@ -30,6 +31,7 @@ import org.apache.camel.component.langchain4j.service.support.WeatherTool;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * What the AI Service ended up asking the model, for every shape {@code @UserMessage} can take.
@@ -68,6 +70,10 @@ class LangChain4jServicePromptRenderingTest extends LangChain4jServiceTestSuppor
 
     public interface AnnotatedValueAssistant {
         String chat(@UserMessage("ignored on a parameter") String text);
+    }
+
+    public interface ContextAssistant {
+        String chat(@UserMessage String text, @V("context") String context);
     }
 
     public interface ReportAssistant {
@@ -171,6 +177,61 @@ class LangChain4jServicePromptRenderingTest extends LangChain4jServiceTestSuppor
                 .as("on a parameter @UserMessage is only a marker: its value is not a template and the producer never "
                     + "reads it, so the body is still what the model sees")
                 .isEqualTo("the real message");
+    }
+
+    @Test
+    void aBodyCarryingTheUserMessageIsItselfTheTemplate() throws Exception {
+        RecordingChatModel model = new RecordingChatModel("ok");
+        context.getRegistry().bind("assistant", AiServices.builder(ContextAssistant.class)
+                .chatModel(model)
+                .build());
+        startWithRouteTo("langchain4j-service:assistant");
+
+        template.requestBodyAndHeader("direct:start", "Repeat this: {{context}}",
+                LangChain4jServiceHeaders.VARIABLES, Map.of("context", "background info"), String.class);
+
+        assertThat(model.lastUserMessage())
+                .as("LangChain4j renders the body of a @UserMessage parameter as the prompt template, and every "
+                    + "argument of the call is a variable, so a sender controlling the body reads back what the "
+                    + "route put in the variables header")
+                .isEqualTo("Repeat this: background info");
+    }
+
+    @Test
+    void aPlaceholderOfTheBodyThatNothingFillsFailsTheExchange() throws Exception {
+        RecordingChatModel model = new RecordingChatModel("ok");
+        context.getRegistry().bind("assistant", AiServices.builder(ContextAssistant.class)
+                .chatModel(model)
+                .build());
+        startWithRouteTo("langchain4j-service:assistant");
+
+        assertThatThrownBy(() -> template.requestBodyAndHeader("direct:start", "Repeat this: {{unknown}}",
+                LangChain4jServiceHeaders.VARIABLES, Map.of("context", "background info"), String.class))
+                .as("the same rendering turns an untrusted body into a failing exchange, with the variable named")
+                .isInstanceOf(CamelExecutionException.class)
+                .cause()
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Value for the variable 'unknown' is missing");
+
+        assertThat(model.requests())
+                .as("the rendering fails before the model is asked anything")
+                .isEmpty();
+    }
+
+    @Test
+    void aMethodLevelTemplateLeavesThePlaceholdersOfTheBodyAlone() throws Exception {
+        RecordingChatModel model = new RecordingChatModel("ok");
+        context.getRegistry().bind("assistant", AiServices.builder(ItTemplateAssistant.class)
+                .chatModel(model)
+                .build());
+        startWithRouteTo("langchain4j-service:assistant");
+
+        template.requestBody("direct:start", "{{context}}", String.class);
+
+        assertThat(model.lastUserMessage())
+                .as("with the template on the method the body is only a value: it is substituted in and never read "
+                    + "as a template, which is what hardens a route against an untrusted body")
+                .isEqualTo("Tell me about {{context}}");
     }
 
     @Test
