@@ -289,7 +289,24 @@ from("direct:story")
 
 `AgenticServices` builds its services over the agent interface plus its own framework interfaces, such as `InternalAgent` and `AgenticScopeOwner`. Their methods sit next to the agent method, so set `method` to the name of the agent method.
 
-Untyped agents are not supported in this version. The no-argument builders return a LangChain4j interface instead of a user interface: `UntypedAgent` for `agentBuilder()`, `sequenceBuilder()` and the other workflow builders, `SupervisorAgent` for `supervisorBuilder()`. Those carry no LangChain4j parameter annotations, so there is nothing to bind the body and headers to. Use the typed builders, which take the agent interface as an argument.
+A builder given no interface returns a LangChain4j interface instead of one of yours: `UntypedAgent` for `agentBuilder()`, `sequenceBuilder()` and the other workflow builders, `SupervisorAgent` for `supervisorBuilder()`. Those are invoked the same way, with two differences. The method to name is `invoke`, and the template variable is LangChain4j's rather than yours: `@V("input")` on `UntypedAgent.invoke`, which takes the whole input map of the agent, and `@V("request")` on `SupervisorAgent.invoke`, which takes a string. The message body is unused, as with any agent.
+
+[source,java]
+----
+UntypedAgent flow = AgenticServices.sequenceBuilder()
+        .subAgents(writer, rewriter)
+        .outputKey("loudStory")
+        .build();
+
+camelContext.getRegistry().bind("storyFlow", flow);
+
+from("direct:story")
+    .setHeader(LangChain4jServiceHeaders.VARIABLES,
+        constant(Map.of("input", Map.of("topic", "a camel crossing the desert"))))
+    .to("langchain4j-service:storyFlow?method=invoke");
+----
+
+Prefer a typed builder when you write the agent interface yourself: the variable names are then yours, the route names the agent method it calls, and the inputs are not nested in a map.
 
 == Error handling
 

@@ -239,9 +239,11 @@ invocation. Agent methods take `@V` parameters, which the binding above already 
 
 The component keeps no compile dependency on `langchain4j-agentic`. Invocation is
 reflective and nothing in the component names an agentic type, so the agentic module is a
-test-scope dependency only. Untyped agents are not supported in this version: their
-builders return a LangChain4j interface whose methods carry no LangChain4j parameter
-annotation, so there is nothing to bind the body and headers to.
+test-scope dependency only. Untyped agents need no special case either. `UntypedAgent.invoke`
+and `SupervisorAgent.invoke` carry `@V("input")` and `@V("request")`, so `method=invoke`
+and the variables header invoke them like anything else. Rejecting them by type was
+considered and dropped: it would name an agentic type in the production code to refuse
+something that works.
 
 Agent support is marked experimental in the user documentation. LangChain4j ships its
 agentic module as a `-betaNN` artifact whose API still moves between releases.

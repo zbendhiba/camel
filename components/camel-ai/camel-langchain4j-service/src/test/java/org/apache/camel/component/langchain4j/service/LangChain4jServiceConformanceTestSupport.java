@@ -297,4 +297,28 @@ public abstract class LangChain4jServiceConformanceTestSupport extends LangChain
 
         assertAnswer(body, "A CAMEL WALKED ON");
     }
+
+    @Test
+    void untypedAgenticWorkflowRunsEndToEnd() throws Exception {
+        StoryWriterAgent writer = AgenticServices.agentBuilder(StoryWriterAgent.class)
+                .chatModel(modelAnswering(turn(STORY_PROMPT, "a camel walked on")))
+                .build();
+        StoryRewriterAgent rewriter = AgenticServices.agentBuilder(StoryRewriterAgent.class)
+                .chatModel(modelAnswering(
+                        turn("Rewrite this text in upper case. Output only the rewritten text: a camel walked on",
+                                "A CAMEL WALKED ON")))
+                .build();
+        // A builder given no interface returns LangChain4j's own UntypedAgent, whose invoke(Map) takes the whole
+        // input map of the workflow under @V("input")
+        context.getRegistry().bind("storyFlow", AgenticServices.sequenceBuilder()
+                .subAgents(writer, rewriter)
+                .outputKey("loudStory")
+                .build());
+        startWithRouteTo("langchain4j-service:storyFlow?method=invoke");
+
+        String body = template.requestBodyAndHeader("direct:start", null,
+                LangChain4jServiceHeaders.VARIABLES, Map.of("input", Map.of("topic", TOPIC)), String.class);
+
+        assertAnswer(body, "A CAMEL WALKED ON");
+    }
 }
