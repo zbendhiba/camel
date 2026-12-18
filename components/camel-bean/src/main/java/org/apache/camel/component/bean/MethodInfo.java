@@ -478,7 +478,7 @@ public class MethodInfo {
      * bean, so what a caller does to the arrays it is given reaches no one else.
      *
      * @return one array of annotations per parameter, empty when the method takes no parameter
-     * @since  4.24
+     * @since  4.25
      */
     public Annotation[][] getParameterAnnotations() {
         Annotation[][] answer = new Annotation[parameters.size()][];
