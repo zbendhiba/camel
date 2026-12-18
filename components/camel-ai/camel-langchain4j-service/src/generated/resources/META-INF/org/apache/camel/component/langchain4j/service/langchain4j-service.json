@@ -31,6 +31,10 @@
     "CamelLangChain4jServiceVariables": { "index": 0, "kind": "header", "displayName": "", "group": "producer", "label": "", "required": false, "javaType": "java.util.Map", "deprecated": false, "autowired": false, "secret": false, "description": "Map of template variable name to value, bound to the template variable parameters of the AI Service method", "constantName": "org.apache.camel.component.langchain4j.service.LangChain4jServiceHeaders#VARIABLES" },
     "CamelLangChain4jServiceMemoryId": { "index": 1, "kind": "header", "displayName": "", "group": "producer", "label": "", "required": false, "javaType": "Object", "deprecated": false, "autowired": false, "secret": false, "description": "Memory ID for stateful AI Services", "constantName": "org.apache.camel.component.langchain4j.service.LangChain4jServiceHeaders#MEMORY_ID" }
   },
+  "bodyTypes": {
+    "producerIn": { "carriers": [ "any" ], "description": "The user message, converted to the type of the parameter that carries it. No body fails when a parameter needs one, and the body is unused when no parameter binds it" },
+    "producerOut": { "carriers": [ "unknown" ], "description": "The return value of the method, of the type the AI Service interface declares; a void method leaves the body unchanged" }
+  },
   "properties": {
     "serviceName": { "index": 0, "kind": "path", "displayName": "Service Name", "group": "producer", "label": "", "required": true, "type": "string", "javaType": "java.lang.String", "deprecated": false, "autowired": false, "secret": false, "description": "The AI Service name to look up in the Camel registry" },
     "method": { "index": 1, "kind": "parameter", "displayName": "Method", "group": "producer", "label": "", "required": false, "type": "string", "javaType": "java.lang.String", "deprecated": false, "autowired": false, "secret": false, "configurationClass": "org.apache.camel.component.langchain4j.service.LangChain4jServiceConfiguration", "configurationField": "configuration", "description": "The method name to invoke on the AI Service. Required as soon as the registered instance exposes several methods." },
