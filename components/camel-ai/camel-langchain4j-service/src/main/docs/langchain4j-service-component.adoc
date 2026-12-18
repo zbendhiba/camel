@@ -203,7 +203,8 @@ from("direct:chat")
     .to("langchain4j-service:assistant");
 ----
 
-Each distinct memory ID keeps its own conversation history.
+Each distinct memory ID keeps its own conversation history, when the AI Service is built with a
+`chatMemoryProvider`.
 
 === Tool-enabled AI Services
 
