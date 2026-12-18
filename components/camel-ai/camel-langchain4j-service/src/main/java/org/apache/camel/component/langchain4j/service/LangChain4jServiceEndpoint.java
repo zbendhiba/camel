@@ -20,6 +20,9 @@ import org.apache.camel.Category;
 import org.apache.camel.Consumer;
 import org.apache.camel.Processor;
 import org.apache.camel.Producer;
+import org.apache.camel.spi.BodyType;
+import org.apache.camel.spi.BodyType.Carrier;
+import org.apache.camel.spi.BodyTypes;
 import org.apache.camel.spi.Metadata;
 import org.apache.camel.spi.UriEndpoint;
 import org.apache.camel.spi.UriParam;
@@ -36,6 +39,13 @@ import static org.apache.camel.component.langchain4j.service.LangChain4jService.
              syntax = "langchain4j-service:serviceName",
              producerOnly = true,
              category = { Category.AI }, headersClass = LangChain4jServiceHeaders.class)
+@BodyTypes(producerIn = @BodyType(value = Carrier.ANY,
+                                  description = "The user message, converted to the type of the parameter that carries"
+                                                + " it. No body fails when a parameter needs one, and the body is unused"
+                                                + " when no parameter binds it"),
+           producerOut = @BodyType(value = Carrier.UNKNOWN,
+                                   description = "The return value of the method, of the type the AI Service interface"
+                                                 + " declares; a void method leaves the body unchanged"))
 public class LangChain4jServiceEndpoint extends DefaultEndpoint {
 
     @Metadata(required = true)
